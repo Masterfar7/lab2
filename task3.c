@@ -5,6 +5,11 @@
 
 #define PI 3.14159265358979323846
 #define TOL 1e-10
+#define MAX_ITERATIONS 100000
+
+static inline double NeighborSum(const double *u, size_t k, int stride) {
+    return u[k-stride] + u[k+stride] + u[k-1] + u[k+1];
+}
 
 static int Solve(double *u, const double *rhs, int n, int block, int threads) {
     int stride = n + 2, blocks = (n + block - 1) / block;
@@ -19,11 +24,10 @@ static int Solve(double *u, const double *rhs, int n, int block, int threads) {
             for (int d = 0; d < 2 * blocks - 1; d++) {
                 int first = d < blocks ? 0 : d - blocks + 1;
                 int last = d < blocks ? d : blocks - 1;
-                int row;
 
                 /* Барьер omp for завершает диагональ перед следующим фронтом. */
                 #pragma omp for schedule(static)
-                for (row = first; row <= last; row++) {
+                for (int row = first; row <= last; row++) {
                     int col = d - row;
                     int i_end = (row + 1) * block;
                     int j_end = (col + 1) * block;
@@ -32,8 +36,7 @@ static int Solve(double *u, const double *rhs, int n, int block, int threads) {
                     for (int i = row * block + 1; i <= i_end; i++)
                         for (int j = col * block + 1; j <= j_end; j++) {
                             size_t k = (size_t)i * stride + j;
-                            double next = 0.25 * (u[k-stride] + u[k+stride]
-                                                 + u[k-1] + u[k+1] - rhs[k]);
+                            double next = 0.25 * (NeighborSum(u, k, stride) - rhs[k]);
                             double delta = fabs(next - u[k]);
                             u[k] = next;
                             if (delta > local_change) local_change = delta;
@@ -48,7 +51,7 @@ static int Solve(double *u, const double *rhs, int n, int block, int threads) {
             #pragma omp single
             {
                 iterations++;
-                done = change < TOL || iterations >= 100000;
+                done = change < TOL || iterations >= MAX_ITERATIONS;
                 change = 0;
             }
         }
@@ -94,8 +97,7 @@ int main(int argc, char **argv) {
         for (int j = 1; j <= n; j++) {
             size_t k = (size_t)i * stride + j;
             double exact = 20 + sin(PI*i*h) * sin(PI*j*h);
-            double defect = (u[k-stride] + u[k+stride] + u[k-1] + u[k+1]
-                           - 4*u[k] - rhs[k]) / (h*h);
+            double defect = (NeighborSum(u, k, stride) - 4*u[k] - rhs[k]) / (h*h);
             error = fmax(error, fabs(u[k] - exact));
             residual = fmax(residual, fabs(defect));
         }
@@ -104,5 +106,5 @@ int main(int argc, char **argv) {
            n, block, threads, iterations, seconds, error, residual);
     free(u);
     free(rhs);
-    return iterations < 100000 ? EXIT_SUCCESS : EXIT_FAILURE;
+    return iterations < MAX_ITERATIONS ? EXIT_SUCCESS : EXIT_FAILURE;
 }

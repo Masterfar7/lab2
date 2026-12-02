@@ -48,13 +48,16 @@ def plot(title, xlabel, lines, log=False):
 
 
 def metrics(rows, size_key):
-    sizes = sorted({int(r[size_key]) for r in rows})
+    by_size = {}
+    for row in rows:
+        by_size.setdefault(int(row[size_key]), []).append(row)
+    groups = sorted(by_size.items())
     specs = (("seconds", "Время выполнения, с", True),
              ("speedup", "Ускорение", False),
              ("efficiency", "Эффективность", False))
     return "".join(plot(title, "Число потоков", [
-        (str(size), [(int(r["threads"]), float(r[key])) for r in rows if int(r[size_key]) == size])
-        for size in sizes], log) for key,title,log in specs)
+        (str(size), [(int(r["threads"]), float(r[key])) for r in group])
+        for size, group in groups], log) for key, title, log in specs)
 
 
 def best(rows, size_key):
@@ -68,8 +71,9 @@ def main():
     groups = {name: [r for r in options if r["generator"] == name] for name in ("MCG59", "Sobol")}
     accuracy = [(name, [(int(r["samples"]), float(r["abs_error"])) for r in rows if r["threads"] == "1"])
                 for name, rows in groups.items()]
+    (_, mcg59), (_, sobol) = accuracy
     accuracy_rows = "".join(f"<tr><td>{n}</td><td>{a:.6g}</td><td>{b:.6g}</td></tr>"
-                            for (n,a), (_,b) in zip(accuracy[0][1], accuracy[1][1]))
+                            for (n, a), (_, b) in zip(mcg59, sobol))
     grid_rows = "".join(f'<tr><td>{r["grid"]}</td><td>{r["iterations"]}</td>'
                         f'<td>{float(r["max_error"]):.6g}</td></tr>' for r in grid if r["threads"] == "1")
     sections = "".join(f'<h3>{name}</h3><div class="charts">{metrics(rows, "samples")}</div>'

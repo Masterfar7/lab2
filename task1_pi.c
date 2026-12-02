@@ -41,48 +41,41 @@ static double piMC(uint64_t n, int threads, uint64_t seed) {
         rngInit(&r, seed + (uint64_t)b);
         uint64_t cnt = n - (uint64_t)b * BLOCK;
         if (cnt > BLOCK) cnt = BLOCK;
-        uint64_t local = 0;
         for (uint64_t i = 0; i < cnt; ++i) {
             double x = 2.0 * rngUni(&r) - 1.0;
             double y = 2.0 * rngUni(&r) - 1.0;
-            if (x * x + y * y <= 1.0) ++local;
+            if (x * x + y * y <= 1.0) ++hits;
         }
-        hits += local;
     }
     return 4.0 * (double)hits / (double)n;
 }
 
-static void benchPi(const uint64_t* ns, int cnt) {
-    int tl[64];
-    int nt = threadList(tl);
-    printf("task,dist,n,threads,time,speedup,efficiency,result,ok\n");
-    for (int k = 0; k < cnt; ++k) {
-        uint64_t n = ns[k];
-        double t1 = 0;
-        for (int i = 0; i < nt; ++i) {
-            int p = tl[i];
-            double best = 1e300, res = 0;
-            for (int rep = 0; rep < 3; ++rep) {
-                double t0 = omp_get_wtime();
-                res = piMC(n, p, 12345);
-                best = mind(best, omp_get_wtime() - t0);
-            }
-            if (p == 1) t1 = best;
-            printf("pi,-,%llu,%d,%.6f,%.3f,%.3f,%.8f,-\n", (unsigned long long)n, p, best,
-                   t1 / best, t1 / best / p, res);
+static void benchPi(uint64_t n, const int* threads, int nt) {
+    double t1 = 0;
+    for (int i = 0; i < nt; ++i) {
+        int p = threads[i];
+        double best = 1e300, res = 0;
+        for (int rep = 0; rep < 3; ++rep) {
+            double t0 = omp_get_wtime();
+            res = piMC(n, p, 12345);
+            best = mind(best, omp_get_wtime() - t0);
         }
+        if (p == 1) t1 = best;
+        printf("pi,-,%llu,%d,%.6f,%.3f,%.3f,%.8f,-\n", (unsigned long long)n, p, best,
+               t1 / best, t1 / best / p, res);
     }
 }
-
 int main(int argc, char** argv) {
-    uint64_t def[3] = {1000000ULL, 10000000ULL, 100000000ULL};
+    const uint64_t defaults[] = {1000000ULL, 10000000ULL, 100000000ULL};
+    int threads[64];
+    int nt = threadList(threads);
+    puts("task,dist,n,threads,time,speedup,efficiency,result,ok");
     if (argc > 1) {
-        uint64_t* ns = (uint64_t*)malloc((size_t)(argc - 1) * sizeof(uint64_t));
-        for (int i = 1; i < argc; ++i) ns[i - 1] = strtoull(argv[i], NULL, 10);
-        benchPi(ns, argc - 1);
-        free(ns);
+        for (int i = 1; i < argc; ++i)
+            benchPi(strtoull(argv[i], NULL, 10), threads, nt);
     } else {
-        benchPi(def, 3);
+        for (size_t i = 0; i < sizeof defaults / sizeof defaults[0]; ++i)
+            benchPi(defaults[i], threads, nt);
     }
     return 0;
 }

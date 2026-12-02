@@ -1,0 +1,5 @@
+task,dist,n,threads,time,speedup,efficiency,result,ok
+hull,square,1000000,1,0.746498,1.000,1.000,40,1
+hull,square,1000000,2,0.310622,2.403,1.202,40,1
+hull,square,1000000,4,0.164715,4.532,1.133,40,1
+hull,square,1000000,8,0.133791,5.580,0.697,40,1

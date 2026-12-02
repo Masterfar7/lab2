@@ -17,6 +17,12 @@ static inline int lexLess(Pt a, Pt b) {
 static inline int lexEq(Pt a, Pt b) {
     return a.x == b.x && a.y == b.y;
 }
+static size_t uniqueSorted(Pt* pts, size_t n) {
+    size_t m = 0;
+    for (size_t i = 0; i < n; ++i)
+        if (m == 0 || !lexEq(pts[m - 1], pts[i])) pts[m++] = pts[i];
+    return m;
+}
 static inline double cross(Pt o, Pt a, Pt b) {
     return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
 }
@@ -156,9 +162,7 @@ static Pt* computeHull(Pt* pts, size_t n, int threads, size_t* outN) {
 #pragma omp single
     {
         parSort(pts, tmp, n, maxz((size_t)1 << 15, n / ((size_t)threads * 4)));
-        size_t m = 0;
-        for (size_t i = 0; i < n; ++i)
-            if (m == 0 || !lexEq(pts[m - 1], pts[i])) pts[m++] = pts[i];
+        size_t m = uniqueSorted(pts, n);
         h = buildHull(pts, m, maxz((size_t)1 << 12, m / ((size_t)threads * 8)));
     }
     free(tmp);
@@ -204,33 +208,31 @@ static Pt* readPoints(const char* path, size_t* outN) {
     size_t got = fread(buf, 1, (size_t)sz, f);
     fclose(f);
     buf[got] = 0;
-    char* c = buf;
-    char* e = c;
-    size_t n = (size_t)strtoull(c, &e, 10);
-    c = e;
+    char* c;
+    size_t n = (size_t)strtoull(buf, &c, 10);
+    char* e;
     Pt* pts = (Pt*)malloc((n ? n : 1) * sizeof(Pt));
     size_t cnt = 0;
-    for (size_t i = 0; i < n; ++i) {
+    for (; cnt < n; ++cnt) {
         double x = strtod(c, &e);
         if (e == c) break;
         c = e;
         double y = strtod(c, &e);
         if (e == c) break;
         c = e;
-        pts[cnt].x = x;
-        pts[cnt].y = y;
-        ++cnt;
+        pts[cnt] = (Pt){x, y};
     }
     free(buf);
     *outN = cnt;
     return pts;
 }
 
-static void writeHull(const char* path, const Pt* h, size_t n) {
+static void writePoints(const char* path, const Pt* pts, size_t n, size_t buffer) {
     FILE* f = fopen(path, "w");
     if (!f) return;
+    if (buffer) setvbuf(f, NULL, _IOFBF, buffer);
     fprintf(f, "%zu\n", n);
-    for (size_t i = 0; i < n; ++i) fprintf(f, "%.10g %.10g\n", h[i].x, h[i].y);
+    for (size_t i = 0; i < n; ++i) fprintf(f, "%.10g %.10g\n", pts[i].x, pts[i].y);
     fclose(f);
 }
 
@@ -247,9 +249,7 @@ static void benchHull(size_t n, int dist) {
     genPoints(orig, n, dist, 12345);
     memcpy(ref, orig, n * sizeof(Pt));
     qsort(ref, n, sizeof(Pt), cmpPt);
-    size_t m = 0;
-    for (size_t i = 0; i < n; ++i)
-        if (m == 0 || !lexEq(ref[m - 1], ref[i])) ref[m++] = ref[i];
+    size_t m = uniqueSorted(ref, n);
     Hull rh = baseHull(ref, m);
     size_t refN;
     Pt* refHull = assemble(&rh, &refN);
@@ -288,13 +288,7 @@ static void benchHull(size_t n, int dist) {
 static void genFile(size_t n, int dist, const char* path) {
     Pt* p = (Pt*)malloc(n * sizeof(Pt));
     genPoints(p, n, dist, 777);
-    FILE* f = fopen(path, "w");
-    if (f) {
-        setvbuf(f, NULL, _IOFBF, 1 << 20);
-        fprintf(f, "%zu\n", n);
-        for (size_t i = 0; i < n; ++i) fprintf(f, "%.10g %.10g\n", p[i].x, p[i].y);
-        fclose(f);
-    }
+    writePoints(path, p, n, 1 << 20);
     free(p);
 }
 
@@ -323,7 +317,7 @@ int main(int argc, char** argv) {
         double t0 = omp_get_wtime();
         Pt* h = computeHull(pts, n, threads, &hn);
         fprintf(stderr, "threads=%d time=%.4f s hull=%zu\n", threads, omp_get_wtime() - t0, hn);
-        writeHull(argv[3], h, hn);
+        writePoints(argv[3], h, hn, 0);
         free(h);
         free(pts);
     } else if (strcmp(argv[1], "bench") == 0 && argc >= 4) {

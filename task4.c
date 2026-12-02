@@ -34,25 +34,36 @@ static uint64_t SobolNext(uint64_t point, uint64_t index) {
     return point ^ (UINT64_C(1) << (SOBOL_BITS - 1 - bit));
 }
 
+/* Схема Горнера: коэффициенты от старшей степени к младшей. */
+static inline double Horner5(const double c[5], double x) {
+    double value = c[0] * x + c[1];
+    value = value * x + c[2];
+    value = value * x + c[3];
+    return value * x + c[4];
+}
+
+static inline double Horner6(const double c[6], double x) {
+    return Horner5(c, x) * x + c[5];
+}
+
 /* Рациональная аппроксимация обратной функции нормального распределения. */
 static double NormalQuantile(double p) {
-    const double a[] = {-39.69683028665376, 220.9460984245205, -275.9285104469687,
-                        138.3577518672690, -30.66479806614716, 2.506628277459239};
-    const double b[] = {-54.47609879822406, 161.5858368580409, -155.6989798598866,
-                         66.80131188771972, -13.28068155288572, 1};
-    const double c[] = {-0.007784894002430293, -0.3223964580411365, -2.400758277161838,
-                        -2.549732539343734, 4.374664141464968, 2.938163982698783};
-    const double d[] = {0.007784695709041462, 0.3224671290700398,
-                         2.445134137142996, 3.754408661907416, 1};
+    static const double a[] = {-39.69683028665376, 220.9460984245205, -275.9285104469687,
+                               138.3577518672690, -30.66479806614716, 2.506628277459239};
+    static const double b[] = {-54.47609879822406, 161.5858368580409, -155.6989798598866,
+                                66.80131188771972, -13.28068155288572, 1};
+    static const double c[] = {-0.007784894002430293, -0.3223964580411365, -2.400758277161838,
+                               -2.549732539343734, 4.374664141464968, 2.938163982698783};
+    static const double d[] = {0.007784695709041462, 0.3224671290700398,
+                                2.445134137142996, 3.754408661907416, 1};
     if (p < 0.02425 || p > 0.97575) {
-        double q = sqrt(-2 * log(p < 0.5 ? p : 1 - p));
-        double x = (((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])
-                 / ((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+d[4]);
-        return p < 0.5 ? x : -x;
+        int lower = p < 0.5;
+        double q = sqrt(-2 * log(lower ? p : 1 - p));
+        double x = Horner6(c, q) / Horner5(d, q);
+        return lower ? x : -x;
     }
     double q = p - 0.5, z = q*q;
-    return q * (((((a[0]*z+a[1])*z+a[2])*z+a[3])*z+a[4])*z+a[5])
-             / (((((b[0]*z+b[1])*z+b[2])*z+b[3])*z+b[4])*z+b[5]);
+    return q * Horner6(a, z) / Horner6(b, z);
 }
 
 static double BlackScholes(double s, double k, double r, double sigma, double t) {

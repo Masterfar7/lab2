@@ -20,7 +20,6 @@ def run(exe, args):
 def measure(exe, cases):
     for args in cases:
         baseline = {}
-        reference = {}
         for p in THREADS:
             for runs in zip(*(run(exe, (*args, p)) for _ in range(3))):
                 row = runs[0]
@@ -33,14 +32,15 @@ def measure(exe, cases):
                     assert abs(float(row["black_scholes"]) - 10.4505835721856) < 1e-9
                     result = float(row["estimate"])
                 if p == 1:
-                    baseline[key], reference[key] = seconds, result
-                elif key is None:
-                    assert result == reference[key]
-                else:
-                    assert abs(result - reference[key]) < 1e-8
-                row["seconds"] = seconds
-                row["speedup"] = baseline[key] / seconds
-                row["efficiency"] = row["speedup"] / p
+                    baseline[key] = seconds, result
+                base_seconds, reference = baseline[key]
+                if p != 1:
+                    if key is None:
+                        assert result == reference
+                    else:
+                        assert abs(result - reference) < 1e-8
+                speedup = base_seconds / seconds
+                row.update(seconds=seconds, speedup=speedup, efficiency=speedup / p)
                 yield row
 
 
